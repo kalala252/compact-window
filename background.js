@@ -137,11 +137,15 @@ chrome.commands.onCommand.addListener((command, tab) => {
 // 再読み込み・更新時に同じ id のメニューが残っていると重複エラーになるため、先に全部消してから作る
 chrome.runtime.onInstalled.addListener(async () => {
   await chrome.contextMenus.removeAll();
-  chrome.contextMenus.create({
-    id: MENU_ID,
-    title: "コンパクト表示の切り替え",
-    contexts: ["page", "frame", "selection", "link", "image", "video", "audio"],
-  });
+  chrome.contextMenus.create(
+    {
+      id: MENU_ID,
+      title: "コンパクト表示の切り替え",
+      contexts: ["page", "frame", "selection", "link", "image", "video", "audio"],
+    },
+    // それでも重複した場合はメニューが既にあるだけなので、lastError を読んで未確認エラーにしない
+    () => void chrome.runtime.lastError
+  );
 });
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
