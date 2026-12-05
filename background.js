@@ -42,12 +42,15 @@ async function compact(win, tab, map) {
   };
 
   // 元ウィンドウと同じ位置・サイズで popup を作る（中身の表示領域はツールバー分だけ大きくなる）
-  const popup = await chrome.windows.create({
-    tabId: tab.id,
-    type: "popup",
-    focused: true,
-    ...info.bounds,
-  });
+  const options = { tabId: tab.id, type: "popup", focused: true };
+  let popup;
+  try {
+    popup = await chrome.windows.create({ ...options, ...info.bounds });
+  } catch (e) {
+    // ウィンドウが画面外にはみ出している場合などは位置指定が拒否されるので、位置なしで作り直す
+    console.warn("windows.create with bounds failed, retrying without bounds:", e);
+    popup = await chrome.windows.create(options);
+  }
 
   if (win.state === "fullscreen" || win.state === "maximized") {
     await chrome.windows.update(popup.id, { state: win.state });
@@ -113,16 +116,27 @@ async function restore(popupWin, tab, map) {
   await chrome.windows.remove(popupWin.id);
 }
 
+// 切り替えに失敗しても未処理の Promise 拒否にせず、原因だけ記録する
+async function safeToggle(tab) {
+  try {
+    await toggle(tab);
+  } catch (e) {
+    console.warn("toggle failed:", e);
+  }
+}
+
 // ツールバーのボタン（通常ウィンドウでのみ表示される）
-chrome.action.onClicked.addListener((tab) => toggle(tab));
+chrome.action.onClicked.addListener((tab) => safeToggle(tab));
 
 // キーボードショートカット（popup ウィンドウでも効くので、戻すときはこれを使う）
 chrome.commands.onCommand.addListener((command, tab) => {
-  if (command === "toggle-compact") toggle(tab);
+  if (command === "toggle-compact") safeToggle(tab);
 });
 
 // 右クリックメニュー（popup ウィンドウ内でも使える）
-chrome.runtime.onInstalled.addListener(() => {
+// 再読み込み・更新時に同じ id のメニューが残っていると重複エラーになるため、先に全部消してから作る
+chrome.runtime.onInstalled.addListener(async () => {
+  await chrome.contextMenus.removeAll();
   chrome.contextMenus.create({
     id: MENU_ID,
     title: "コンパクト表示の切り替え",
@@ -131,7 +145,7 @@ chrome.runtime.onInstalled.addListener(() => {
 });
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
-  if (info.menuItemId === MENU_ID) toggle(tab);
+  if (info.menuItemId === MENU_ID) safeToggle(tab);
 });
 
 // popup ウィンドウを直接閉じたときは記録を消す
